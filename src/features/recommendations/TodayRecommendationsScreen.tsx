@@ -925,18 +925,47 @@ export function TodayRecommendationsScreen({
             compact
             action={
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
-                <ActionButton
-                  label="＋"
+                <Pressable
+                  accessibilityRole="button"
                   accessibilityLabel="タスクをクイック追加する"
+                  accessibilityState={{ disabled: busy || editorLoading || candidateClosing }}
                   disabled={busy || editorLoading || candidateClosing}
+                  hitSlop={spacing.xs}
                   onPress={() => {
                     setFeedback(undefined);
                     setQuickAddOpen(true);
                   }}
-                />
+                  style={({ pressed }) => ({
+                    minHeight: 38,
+                    paddingHorizontal: spacing.md,
+                    borderRadius: radius.pill,
+                    backgroundColor:
+                      busy || editorLoading || candidateClosing
+                        ? colors.disabledSurface
+                        : pressed
+                          ? colors.primaryPressed
+                          : colors.primary,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                  })}
+                >
+                  <Text
+                    style={{
+                      ...typography.label,
+                      fontWeight: '700',
+                      color:
+                        busy || editorLoading || candidateClosing
+                          ? colors.disabledText
+                          : colors.onPrimary,
+                    }}
+                  >
+                    ＋ 追加
+                  </Text>
+                </Pressable>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="設定"
+                  hitSlop={spacing.xs}
                   onPress={openSettings}
                   style={({ pressed }) => ({
                     minHeight: 38,
@@ -956,15 +985,42 @@ export function TodayRecommendationsScreen({
           />
         }
       >
-        <ActionButton
-          label={`今日の達成 ${completed.length}件 ›`}
+        <Pressable
+          accessibilityRole="button"
           accessibilityLabel={`今日の達成 ${completed.length}件`}
-          variant="ghost"
+          hitSlop={spacing.xs}
           onPress={() => {
             setRecordSelection(null);
             setShowHistory(true);
           }}
-        />
+          style={({ pressed }) => ({
+            alignSelf: 'flex-start',
+            minHeight: 36,
+            paddingHorizontal: spacing.md,
+            paddingVertical: spacing.xs + 2,
+            borderRadius: radius.pill,
+            borderWidth: 1,
+            borderColor: colors.borderSubtle,
+            backgroundColor: pressed ? colors.primarySoft : colors.surface,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: spacing.xs + 2,
+          })}
+        >
+          <Text
+            style={{
+              ...typography.caption,
+              fontWeight: '800',
+              color: completed.length > 0 ? colors.success : colors.textSecondary,
+            }}
+          >
+            ✓
+          </Text>
+          <Text style={{ ...typography.label, color: colors.textPrimary }}>
+            今日の達成 {completed.length}件
+          </Text>
+          <Text style={{ ...typography.label, color: colors.textSecondary }}>›</Text>
+        </Pressable>
 
         {choices?.overdue.length ? (
           <Pressable
@@ -1036,6 +1092,16 @@ export function TodayRecommendationsScreen({
               })
             }
           />
+          {conditions.timeMode === 'auto' ? (
+            <Text
+              testID="auto-calendar-hint"
+              style={{ ...typography.caption, color: colors.primary, flexShrink: 1 }}
+            >
+              {timeLimit.autoApplied && timeLimit.effectiveMinutes !== null
+                ? `予定に連動中：${timeLimit.effectiveMinutes}分以内の候補を表示しています（上のボタンで手動切替）`
+                : '予定に連動中：次の予定が入ると自動で残り時間に合わせます'}
+            </Text>
+          ) : null}
           {energySaver ? (
             <View
               testID="energy-saver-banner"

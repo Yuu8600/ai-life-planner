@@ -232,14 +232,6 @@ function DailyRoute({ mode, userId }: { mode: 'today' | 'calendar'; userId: stri
         onSelectDate={() => setDateDraft(date)}
       />
       {agenda}
-      <ActionButton
-        label="時間割を組む"
-        variant="secondary"
-        onPress={() => router.push({ pathname: '/advanced-planner', params: { date } })}
-      />
-      <Text style={{ ...typography.secondary, color: colors.textSecondary }}>
-        作業する時刻を決めたいときに使えます。今日のおすすめとは別に、確認して保存します。
-      </Text>
       <View style={{ gap: spacing.sm }}>
         <ActionButton
           label="アプリ内に予定を追加"
@@ -270,6 +262,16 @@ function DailyRoute({ mode, userId }: { mode: 'today' | 'calendar'; userId: stri
             <Text style={{ ...typography.sectionTitle, color: colors.textSecondary }}>›</Text>
           </Pressable>
         </Card>
+      </View>
+      <View style={{ alignItems: 'center', gap: spacing.xs, paddingTop: spacing.xs }}>
+        <ActionButton
+          label="時間割を組む"
+          variant="ghost"
+          onPress={() => router.push({ pathname: '/advanced-planner', params: { date } })}
+        />
+        <Text style={{ ...typography.caption, color: colors.textSecondary, textAlign: 'center' }}>
+          作業時刻を細かく決めたいときだけ使えます
+        </Text>
       </View>
       {dateDraft ? (
         Platform.OS === 'android' ? (

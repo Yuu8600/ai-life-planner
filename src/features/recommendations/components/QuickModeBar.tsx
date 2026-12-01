@@ -32,19 +32,19 @@ export function QuickModeBar({
   const subText =
     calendarPermissionMissing && calendarWindow?.minutes == null
       ? calendarWindow === undefined
-        ? '予定未連携'
-        : '未連携（アプリ内予定のみ）'
+        ? 'カレンダー未連携'
+        : 'アプリ内予定のみ'
       : calendarWindow === undefined
         ? calendarLoading
           ? '予定を確認中…'
-          : '予定を取得できません'
+          : '予定を確認できず'
         : calendarWindow.occupiedNow
-          ? '現在は予定の時間帯'
+          ? 'いま予定の時間中'
           : calendarWindow.minutes === null
-            ? 'このあとの予定はありません'
+            ? 'このあと予定なし'
             : calendarWindow.minutes === 0
-              ? '次の予定まで 1分未満'
-              : `次の予定まで ${calendarWindow.minutes}分`;
+              ? 'あと1分未満'
+              : `次の予定まで${calendarWindow.minutes}分`;
   const autoApplied =
     autoCalendar && !calendarWindow?.occupiedNow && (calendarWindow?.minutes ?? 0) > 0;
   const modes = [

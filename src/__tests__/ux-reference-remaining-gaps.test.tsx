@@ -97,7 +97,7 @@ describe('APP_IMPLEMENTATION_REFERENCE remaining gaps', () => {
       />,
     );
 
-    expect(await screen.findByText('このあとの予定はありません')).toBeTruthy();
+    expect(await screen.findByText('このあと予定なし')).toBeTruthy();
     expect(screen.getByText('設定時間超過（期限優先）')).toBeTruthy();
 
     await fireEvent.press(screen.getByRole('button', { name: '重要レポートの詳細を開く' }));

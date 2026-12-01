@@ -158,9 +158,7 @@ export function QuickBreakdownModal({
       <Text style={{ ...typography.caption, color: colors.textSecondary }}>
         負担は「軽め」で登録され、省エネ中にも表示されます。
       </Text>
-      {errorMessage || validationError ? (
-        <Notice tone="error" message={errorMessage || validationError} />
-      ) : null}
+      {errorMessage ? <Notice tone="error" message={errorMessage} /> : null}
       {onAskAI ? (
         <ActionButton
           label="AIに小さな行動を3〜5件考えてもらう"

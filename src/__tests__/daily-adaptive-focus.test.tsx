@@ -135,7 +135,7 @@ it('applies the next calendar limit and returns to manual time without extra per
 it('keeps auto enabled during missing or occupied calendar data and applies later calendar updates', async () => {
   const props = setup([task('仕事')], [], { calendarPermissionMissing: true });
   const screen = await render(<TodayRecommendationsScreen {...props} />);
-  await fireEvent.press(screen.getByRole('button', { name: '予定に合わせる 予定未連携' }));
+  await fireEvent.press(screen.getByRole('button', { name: '予定に合わせる カレンダー未連携' }));
   expect(screen.getByRole('button', { name: '仕事の詳細を開く' })).toBeTruthy();
   expect(screen.getByRole('radio', { name: '使える時間 指定なし' })).toBeChecked();
   await screen.rerender(
@@ -145,7 +145,7 @@ it('keeps auto enabled during missing or occupied calendar data and applies late
       calendarWindow={{ minutes: 10, until: 1000, occupiedNow: true }}
     />,
   );
-  expect(screen.getByText('現在は予定の時間帯')).toBeTruthy();
+  expect(screen.getByText('いま予定の時間中')).toBeTruthy();
   expect(screen.getByRole('button', { name: '仕事の詳細を開く' })).toBeTruthy();
   await screen.rerender(
     <TodayRecommendationsScreen {...props} calendarWindow={{ minutes: 10, until: 1000 }} />,
@@ -414,21 +414,21 @@ it('keeps the initial preset clean, guards edited input on close, and validates 
 });
 
 const calendarStates: [Partial<QuickModeBarProps>, string][] = [
-  [{ calendarPermissionMissing: true }, '予定未連携'],
+  [{ calendarPermissionMissing: true }, 'カレンダー未連携'],
   [
     { calendarPermissionMissing: true, calendarWindow: { minutes: null, until: null } },
-    '未連携（アプリ内予定のみ）',
+    'アプリ内予定のみ',
   ],
   [
     { calendarPermissionMissing: true, calendarWindow: { minutes: 25, until: 1000 } },
-    '次の予定まで 25分',
+    '次の予定まで25分',
   ],
   [{ calendarLoading: true }, '予定を確認中…'],
-  [{}, '予定を取得できません'],
-  [{ calendarWindow: { minutes: null, until: null, occupiedNow: true } }, '現在は予定の時間帯'],
-  [{ calendarWindow: { minutes: null, until: null } }, 'このあとの予定はありません'],
-  [{ calendarWindow: { minutes: 0, until: 1000 } }, '次の予定まで 1分未満'],
-  [{ calendarWindow: { minutes: 25, until: 1000 } }, '次の予定まで 25分'],
+  [{}, '予定を確認できず'],
+  [{ calendarWindow: { minutes: null, until: null, occupiedNow: true } }, 'いま予定の時間中'],
+  [{ calendarWindow: { minutes: null, until: null } }, 'このあと予定なし'],
+  [{ calendarWindow: { minutes: 0, until: 1000 } }, 'あと1分未満'],
+  [{ calendarWindow: { minutes: 25, until: 1000 } }, '次の予定まで25分'],
 ];
 it.each(calendarStates)('shows the exact calendar state for %j', async (state, expected) => {
   const screen = await render(
