@@ -87,7 +87,7 @@ describe('APP_IMPLEMENTATION_REFERENCE remaining gaps', () => {
         timezone="Asia/Tokyo"
         date="2026-11-28"
         revision={0}
-        initialConditions={{ minutes: 30, effort: 'normal' }}
+        initialConditions={{ minutes: null, effort: 'normal', energySaverDate: '2026-11-28' }}
         saveConditions={jest.fn()}
         calendarWindow={{ minutes: null, until: null, availability: 'all' }}
         openChat={jest.fn()}
@@ -98,7 +98,7 @@ describe('APP_IMPLEMENTATION_REFERENCE remaining gaps', () => {
     );
 
     expect(await screen.findByText('このあと予定なし')).toBeTruthy();
-    expect(screen.getByText('設定時間超過（期限優先）')).toBeTruthy();
+    expect(screen.getByText('省エネ中（期限優先）')).toBeTruthy();
 
     await fireEvent.press(screen.getByRole('button', { name: '重要レポートの詳細を開く' }));
     expect(screen.queryByRole('button', { name: /作業タイマーを開く/ })).toBeNull();

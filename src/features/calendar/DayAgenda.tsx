@@ -267,6 +267,14 @@ export function DayAgenda({
   const complete = deviceState?.status === 'ready' && localState?.status === 'ready';
   const clock = (instant: string) =>
     `${Date.parse(instant) >= Date.parse(bounds.endAt) ? '翌日 ' : ''}${formatLocalTimeJa(instant, timezone)}`;
+  const formatDurationJa = (totalMinutes: number) => {
+    const minutes = Math.floor(totalMinutes);
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    if (hours === 0) return `${rest}分`;
+    if (rest === 0) return `${hours}時間`;
+    return `${hours}時間${rest}分`;
+  };
 
   return (
     <View style={{ gap: spacing.sm }}>
@@ -285,14 +293,14 @@ export function DayAgenda({
           ) : null}
           <Text style={{ ...typography.bodyStrong, color: colors.textPrimary }}>
             {complete ? '空き時間' : '参考の空き時間'}：合計{' '}
-            {Math.floor(
+            {formatDurationJa(
               freeTime.freeSlots.reduce((total, slot) => total + slot.durationMinutes, 0),
-            )}{' '}
-            分
+            )}
           </Text>
           {freeTime.freeSlots.map((slot) => (
             <Text key={slot.startAt} style={{ ...typography.body, color: colors.textPrimary }}>
-              {clock(slot.startAt)} – {clock(slot.endAt)}（{Math.floor(slot.durationMinutes)}分）
+              {clock(slot.startAt)} – {clock(slot.endAt)}（{formatDurationJa(slot.durationMinutes)}
+              ）
             </Text>
           ))}
           {!freeTime.freeSlots.length ? (

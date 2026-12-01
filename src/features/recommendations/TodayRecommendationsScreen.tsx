@@ -33,7 +33,6 @@ import { Card } from '@/shared/components/Card';
 import { FormField, FormInput } from '@/shared/components/FormField';
 import { ModalFrame } from '@/shared/components/ModalFrame';
 import { Notice } from '@/shared/components/Notice';
-import { OptionGroup } from '@/shared/components/OptionGroup';
 import { ScreenHeader } from '@/shared/components/ScreenHeader';
 import { SectionHeader } from '@/shared/components/SectionHeader';
 import { ToastBanner } from '@/shared/components/ToastBanner';
@@ -51,12 +50,6 @@ import {
   type RecommendationRepository,
   type RecommendationResult,
 } from './repository';
-
-const durations = [30, 60, 120, null] as const;
-const durationOptions = durations.map((minutes) => ({
-  value: String(minutes),
-  label: minutes === null ? '指定なし' : minutes === 30 ? '30分' : `${minutes / 60}時間`,
-}));
 
 type Props = {
   taskRepository: TaskRepository;
@@ -136,6 +129,7 @@ export function TodayRecommendationsScreen({
   const [retry, setRetry] = useState(0);
   const [conditions, setConditions] = useState<Conditions>({
     ...initialConditions,
+    minutes: null,
     effort: 'normal',
   });
   const [extraCount, setExtraCount] = useState(0);
@@ -1079,47 +1073,6 @@ export function TodayRecommendationsScreen({
             calendarWindow={calendarWindow}
             disabled={actionDisabled}
           />
-          <OptionGroup
-            label="使える時間"
-            disabled={actionDisabled}
-            options={durationOptions}
-            selectedValue={timeLimit.autoApplied ? '' : String(conditions.minutes)}
-            onChange={(value) =>
-              changeConditions({
-                minutes: durations.find((n) => String(n) === value) ?? null,
-                effort: 'normal',
-                ...(energySaver ? { energySaverDate: date } : {}),
-              })
-            }
-          />
-          {conditions.timeMode === 'auto' ? (
-            <Text
-              testID="auto-calendar-hint"
-              style={{ ...typography.caption, color: colors.primary, flexShrink: 1 }}
-            >
-              {timeLimit.autoApplied && timeLimit.effectiveMinutes !== null
-                ? `予定に連動中：${timeLimit.effectiveMinutes}分以内の候補を表示しています（上のボタンで手動切替）`
-                : '予定に連動中：次の予定が入ると自動で残り時間に合わせます'}
-            </Text>
-          ) : null}
-          {energySaver ? (
-            <View
-              testID="energy-saver-banner"
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: spacing.xs,
-                paddingHorizontal: spacing.md,
-                paddingVertical: spacing.xs + 2,
-                borderRadius: radius.sm,
-                backgroundColor: colors.availableSoft,
-              }}
-            >
-              <Text style={{ ...typography.caption, color: colors.available, flexShrink: 1 }}>
-                省エネ中：15分以内の軽め候補に絞っています（明日自動で解除）
-              </Text>
-            </View>
-          ) : null}
           {openChat ? (
             calendarPermissionMissing ? (
               <View
@@ -1517,30 +1470,6 @@ export function TodayRecommendationsScreen({
             {editorError ? <Notice tone="error" message={editorError} /> : null}
             <View style={{ gap: spacing.sm }}>
               <ActionButton
-                label={selectedCandidate.kind === 'step' ? '親タスクを編集' : 'タスクを編集'}
-                variant="secondary"
-                disabled={actionDisabled}
-                loading={editorLoading}
-                onPress={() => void openTaskEditor(selectedCandidate.taskId)}
-              />
-              {askTaskAI ? (
-                <ActionButton
-                  label="このタスクをAIに相談"
-                  variant="secondary"
-                  disabled={
-                    actionDisabled ||
-                    !current?.tasks.some((task) => task.id === selectedCandidate.taskId)
-                  }
-                  onPress={() => {
-                    const task = current?.tasks.find(
-                      (task) => task.id === selectedCandidate.taskId,
-                    );
-                    if (!task) return;
-                    closeCandidate(() => askTaskAI(task));
-                  }}
-                />
-              ) : null}
-              <ActionButton
                 label={
                   repeats(selectedCandidate.kind, selectedCandidate.id)
                     ? '今日の実施を記録'
@@ -1567,14 +1496,38 @@ export function TodayRecommendationsScreen({
                 />
               ) : null}
               <ActionButton
-                label="小さな行動を見る・分ける"
+                label={selectedCandidate.kind === 'step' ? '親タスクを編集' : 'タスクを編集'}
                 variant="secondary"
+                disabled={actionDisabled}
+                loading={editorLoading}
+                onPress={() => void openTaskEditor(selectedCandidate.taskId)}
+              />
+              <ActionButton
+                label="小さな行動を一覧で見る"
+                variant="ghost"
                 disabled={actionDisabled}
                 onPress={() => {
                   const taskId = selectedCandidate.taskId;
-                  closeCandidate(() => openStep(taskId, conditions.minutes ?? 30));
+                  closeCandidate(() => openStep(taskId, 30));
                 }}
               />
+              {askTaskAI ? (
+                <ActionButton
+                  label="このタスクをAIに相談"
+                  variant="ghost"
+                  disabled={
+                    actionDisabled ||
+                    !current?.tasks.some((task) => task.id === selectedCandidate.taskId)
+                  }
+                  onPress={() => {
+                    const task = current?.tasks.find(
+                      (task) => task.id === selectedCandidate.taskId,
+                    );
+                    if (!task) return;
+                    closeCandidate(() => askTaskAI(task));
+                  }}
+                />
+              ) : null}
               <ActionButton
                 label="今日だけあとでにする"
                 variant="ghost"

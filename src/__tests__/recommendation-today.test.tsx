@@ -231,9 +231,7 @@ it('uses fixed events during denied calendar access and displays urgent tasks in
     }),
   );
   expect(screen.queryByText('今できそうなこと')).toBeNull();
-  expect(
-    screen.getByRole('radio', { name: '使える時間 指定なし' }).props.accessibilityState.checked,
-  ).toBe(true);
+  expect(screen.queryByRole('radiogroup', { name: '使える時間' })).toBeNull();
   const recommendations = within(screen.getByTestId('today-recommendations'));
   const deadlines = within(screen.getByTestId('today-upcoming-deadlines'));
   expect(recommendations.getByText('短い作業')).toBeTruthy();
@@ -243,14 +241,16 @@ it('uses fixed events during denied calendar access and displays urgent tasks in
   expect(deadlines.getByText('レポート')).toBeTruthy();
   expect(screen.getAllByText('レポート')).toHaveLength(1);
   expect(screen.getByText(/所要時間未設定/)).toBeTruthy();
-  await fireEvent.press(screen.getByRole('radio', { name: '使える時間 30分' }));
+  await fireEvent.press(screen.getByRole('switch', { name: '予定に合わせる 次の予定まで20分' }));
   expect(deadlines.queryByText(/を超える見込み/)).toBeNull();
   expect(deadlines.getByText('今日が期限')).toBeTruthy();
   expect(deadlines.getByText('目安 60分')).toBeTruthy();
   expect(deadlines.getByText(/予定の間には収まらない見込み/)).toBeTruthy();
-  await fireEvent.press(screen.getByRole('radio', { name: '使える時間 2時間' }));
-  expect(props.saveConditions).toHaveBeenLastCalledWith({ minutes: 120, effort: 'normal' });
-  await fireEvent.press(screen.getByRole('radio', { name: '使える時間 指定なし' }));
+  expect(props.saveConditions).toHaveBeenLastCalledWith({
+    ...DEFAULT_CONDITIONS,
+    timeMode: 'auto',
+  });
+  await fireEvent.press(screen.getByRole('switch', { name: '予定に合わせる 次の予定まで20分' }));
   expect(props.saveConditions).toHaveBeenLastCalledWith(DEFAULT_CONDITIONS);
 });
 

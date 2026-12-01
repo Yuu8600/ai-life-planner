@@ -112,32 +112,29 @@ function captureDismiss(screen: Awaited<ReturnType<typeof render>>) {
   };
 }
 
-it('applies the next calendar limit and returns to manual time without extra persisted keys', async () => {
+it('applies the next calendar limit and turns back off without extra persisted keys', async () => {
   const props = setup([task('30分の仕事'), task('20分の仕事', { estimatedMinutes: 20 })], [], {
     calendarWindow: { minutes: 25, until: 1000 },
   });
   const screen = await render(<TodayRecommendationsScreen {...props} />);
-  await fireEvent.press(screen.getByRole('button', { name: autoButton }));
+  expect(screen.queryByRole('radiogroup', { name: '使える時間' })).toBeNull();
+  await fireEvent.press(screen.getByRole('switch', { name: autoButton }));
   expect(screen.queryByRole('button', { name: '30分の仕事の詳細を開く' })).toBeNull();
   expect(screen.getByRole('button', { name: '20分の仕事の詳細を開く' })).toBeTruthy();
   expect(props.saveConditions).toHaveBeenLastCalledWith({
     ...DEFAULT_CONDITIONS,
     timeMode: 'auto',
   });
-  expect(screen.getAllByRole('radio').every((item) => !item.props.accessibilityState.checked)).toBe(
-    true,
-  );
-  await fireEvent.press(screen.getByRole('radio', { name: '使える時間 1時間' }));
-  expect(props.saveConditions).toHaveBeenLastCalledWith({ minutes: 60, effort: 'normal' });
+  await fireEvent.press(screen.getByRole('switch', { name: autoButton }));
+  expect(props.saveConditions).toHaveBeenLastCalledWith(DEFAULT_CONDITIONS);
   expect(screen.getByRole('button', { name: '30分の仕事の詳細を開く' })).toBeTruthy();
 });
 
 it('keeps auto enabled during missing or occupied calendar data and applies later calendar updates', async () => {
   const props = setup([task('仕事')], [], { calendarPermissionMissing: true });
   const screen = await render(<TodayRecommendationsScreen {...props} />);
-  await fireEvent.press(screen.getByRole('button', { name: '予定に合わせる カレンダー未連携' }));
+  await fireEvent.press(screen.getByRole('switch', { name: '予定に合わせる カレンダー未連携' }));
   expect(screen.getByRole('button', { name: '仕事の詳細を開く' })).toBeTruthy();
-  expect(screen.getByRole('radio', { name: '使える時間 指定なし' })).toBeChecked();
   await screen.rerender(
     <TodayRecommendationsScreen
       {...props}
@@ -145,7 +142,7 @@ it('keeps auto enabled during missing or occupied calendar data and applies late
       calendarWindow={{ minutes: 10, until: 1000, occupiedNow: true }}
     />,
   );
-  expect(screen.getByText('いま予定の時間中')).toBeTruthy();
+  expect(screen.getByText('いま予定の時間中・予定が入ると自動調整')).toBeTruthy();
   expect(screen.getByRole('button', { name: '仕事の詳細を開く' })).toBeTruthy();
   await screen.rerender(
     <TodayRecommendationsScreen {...props} calendarWindow={{ minutes: 10, until: 1000 }} />,
@@ -162,11 +159,8 @@ it('enables energy saver in one tap, preserves deadlines, limits initial choices
     ...['a', 'b', 'c'].map((id) => task(id, { estimatedMinutes: 10 })),
   ]);
   const screen = await render(<TodayRecommendationsScreen {...props} />);
-  await fireEvent.press(screen.getByRole('button', { name: energyButton }));
-  expect(screen.getByText('✓ 省エネ中')).toBeTruthy();
-  expect(
-    screen.getByText('省エネ中：15分以内の軽め候補に絞っています（明日自動で解除）'),
-  ).toBeTruthy();
+  await fireEvent.press(screen.getByRole('switch', { name: energyButton }));
+  expect(screen.getByText('15分以内・軽めのみ（明日自動で解除）')).toBeTruthy();
   expect(screen.queryByRole('button', { name: '長い仕事の詳細を開く' })).toBeNull();
   expect(screen.getByText('省エネ中（期限優先）')).toBeTruthy();
   expect(within(screen.getByTestId('today-recommendations')).getAllByRole('checkbox')).toHaveLength(
@@ -185,38 +179,34 @@ it('enables energy saver in one tap, preserves deadlines, limits initial choices
       initialConditions={{ ...DEFAULT_CONDITIONS, energySaverDate: date }}
     />,
   );
-  expect(nextDay.queryByTestId('energy-saver-banner')).toBeNull();
-  expect(nextDay.getByText('今日は省エネ')).toBeTruthy();
+  expect(nextDay.getByRole('switch', { name: energyButton }).props.accessibilityState).toEqual({
+    checked: false,
+    disabled: false,
+  });
   expect(nextDay.getByRole('button', { name: '長い仕事の詳細を開く' })).toBeTruthy();
 });
 
-it('preserves auto and energy independently while toggling and selecting manual time', async () => {
+it('preserves auto and energy independently while toggling', async () => {
   const props = setup([task('短い仕事', { estimatedMinutes: 5 })], [], {
     calendarWindow: { minutes: 10, until: 1000 },
   });
   const screen = await render(<TodayRecommendationsScreen {...props} />);
-  await fireEvent.press(screen.getByRole('button', { name: autoButton }));
-  await fireEvent.press(screen.getByRole('button', { name: energyButton }));
+  await fireEvent.press(screen.getByRole('switch', { name: autoButton }));
+  await fireEvent.press(screen.getByRole('switch', { name: energyButton }));
   expect(props.saveConditions).toHaveBeenLastCalledWith({
     ...DEFAULT_CONDITIONS,
     timeMode: 'auto',
     energySaverDate: date,
   });
-  await fireEvent.press(screen.getByRole('button', { name: '今日は省エネを解除する' }));
+  await fireEvent.press(screen.getByRole('switch', { name: '今日は省エネを解除する' }));
   expect(props.saveConditions).toHaveBeenLastCalledWith({
     ...DEFAULT_CONDITIONS,
     timeMode: 'auto',
   });
-  await fireEvent.press(screen.getByRole('button', { name: energyButton }));
-  await fireEvent.press(screen.getByRole('button', { name: autoButton }));
+  await fireEvent.press(screen.getByRole('switch', { name: energyButton }));
+  await fireEvent.press(screen.getByRole('switch', { name: autoButton }));
   expect(props.saveConditions).toHaveBeenLastCalledWith({
     ...DEFAULT_CONDITIONS,
-    energySaverDate: date,
-  });
-  await fireEvent.press(screen.getByRole('radio', { name: '使える時間 1時間' }));
-  expect(props.saveConditions).toHaveBeenLastCalledWith({
-    minutes: 60,
-    effort: 'normal',
     energySaverDate: date,
   });
 });
@@ -224,7 +214,7 @@ it('preserves auto and energy independently while toggling and selecting manual 
 it('offers an inline five-minute breakdown and a mode reset when energy saver has no candidates', async () => {
   const props = setup([task('長い仕事')]);
   const screen = await render(<TodayRecommendationsScreen {...props} />);
-  await fireEvent.press(screen.getByRole('button', { name: energyButton }));
+  await fireEvent.press(screen.getByRole('switch', { name: energyButton }));
   expect(screen.getByText('省エネ条件（15分以内・軽め）に合う候補がありません。')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: '「長い仕事」を5分の一歩に分ける' }));
   expect(screen.getByTestId('quick-breakdown-modal')).toBeTruthy();
@@ -433,7 +423,7 @@ const calendarStates: [Partial<QuickModeBarProps>, string][] = [
 it.each(calendarStates)('shows the exact calendar state for %j', async (state, expected) => {
   const screen = await render(
     <QuickModeBar
-      autoCalendar
+      autoCalendar={false}
       energySaver={false}
       onToggleAutoCalendar={jest.fn()}
       onToggleEnergySaver={jest.fn()}
@@ -441,8 +431,8 @@ it.each(calendarStates)('shows the exact calendar state for %j', async (state, e
     />,
   );
   expect(
-    screen.getByRole('button', { name: `予定に合わせる ${expected}` }).props.accessibilityState,
-  ).toEqual({ selected: true, disabled: false });
+    screen.getByRole('switch', { name: `予定に合わせる ${expected}` }).props.accessibilityState,
+  ).toEqual({ checked: false, disabled: false });
   expect(screen.getByText(expected)).toBeTruthy();
 });
 
@@ -467,18 +457,14 @@ it.each([clearLightTheme, clearDarkTheme])(
         />
       </ThemeProvider>,
     );
-    const calendar = screen.getByRole('button', { name: autoButton });
+    const calendar = screen.getByRole('switch', { name: autoButton });
     expect(calendar).toHaveStyle({
       backgroundColor: theme.colors.primarySoft,
-      borderColor: theme.colors.primaryBorder,
-      flex: 1,
-      minWidth: 0,
       minHeight: 56,
     });
     expect(calendar).toBeDisabled();
-    expect(screen.getByRole('button', { name: '今日は省エネを解除する' })).toHaveStyle({
+    expect(screen.getByRole('switch', { name: '今日は省エネを解除する' })).toHaveStyle({
       backgroundColor: theme.colors.availableSoft,
-      borderColor: theme.colors.availableBorder,
     });
     expect(screen.getByTestId('stalled-task-banner')).toHaveStyle({
       backgroundColor: theme.colors.warningSoft,
@@ -487,8 +473,8 @@ it.each([clearLightTheme, clearDarkTheme])(
     expect(screen.getByText(`「${parent.title}」を小さく分けませんか？`).props.numberOfLines).toBe(
       2,
     );
-    expect(screen.getByText('● 予定に合わせる')).toHaveStyle({ flexShrink: 1 });
-    expect(screen.getByText('● 予定に合わせる').props.numberOfLines).toBe(1);
+    expect(screen.getByText('予定に合わせる')).toHaveStyle({ flexShrink: 1 });
+    expect(screen.getByText('予定に合わせる').props.numberOfLines).toBe(1);
   },
 );
 
