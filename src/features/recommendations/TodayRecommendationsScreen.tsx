@@ -33,13 +33,16 @@ import { Card } from '@/shared/components/Card';
 import { FormField, FormInput } from '@/shared/components/FormField';
 import { ModalFrame } from '@/shared/components/ModalFrame';
 import { Notice } from '@/shared/components/Notice';
-import { OptionGroup } from '@/shared/components/OptionGroup';
 import { ScreenHeader } from '@/shared/components/ScreenHeader';
 import { SectionHeader } from '@/shared/components/SectionHeader';
 import { ToastBanner } from '@/shared/components/ToastBanner';
 import { useTheme } from '@/shared/theme';
 
-import { recommend, targetKey, type Candidate } from './recommend';
+import { recommend, resolveTimeLimit, targetKey, type Candidate } from './recommend';
+import { detectStalledTasks } from './stalledTasks';
+import { QuickModeBar } from './components/QuickModeBar';
+import { StalledTaskBanner } from './components/StalledTaskBanner';
+import { QuickBreakdownModal } from './components/QuickBreakdownModal';
 import {
   type ActionStep,
   type Conditions,
@@ -47,12 +50,6 @@ import {
   type RecommendationRepository,
   type RecommendationResult,
 } from './repository';
-
-const durations = [30, 60, 120, null] as const;
-const durationOptions = durations.map((minutes) => ({
-  value: String(minutes),
-  label: minutes === null ? '指定なし' : minutes === 30 ? '30分' : `${minutes / 60}時間`,
-}));
 
 type Props = {
   taskRepository: TaskRepository;
@@ -74,6 +71,7 @@ type Props = {
   openCalendar?: () => void;
   openChat?: () => void;
   askTaskAI?: (task: Task) => void;
+  askTaskBreakdownAI?: (task: Task, skipDays?: number) => void;
   openSettings: () => void;
   openTasks: (filter?: 'overdue') => void;
   openStep: (taskId: string, minutes: number) => void;
@@ -102,6 +100,7 @@ export function TodayRecommendationsScreen({
   openCalendar,
   openChat,
   askTaskAI,
+  askTaskBreakdownAI,
   openSettings,
   openTasks,
   openStep,
@@ -118,11 +117,19 @@ export function TodayRecommendationsScreen({
   const candidateAction = useRef<(() => void) | undefined>(undefined);
   const [candidateClosing, setCandidateClosing] = useState(false);
   const [selectedCandidate, setSelectedCandidate] = useState<Candidate>();
+  const [breakdownTarget, setBreakdownTarget] = useState<{ task: Task; skipDays?: number }>();
+  const [breakdownClosing, setBreakdownClosing] = useState(false);
+  const breakdownAction = useRef<(() => void) | undefined>(undefined);
+  const [breakdownSubmitting, setBreakdownSubmitting] = useState(false);
+  const [breakdownError, setBreakdownError] = useState('');
+  const [dismissedStalledIds, setDismissedStalledIds] = useState<string[]>([]);
+  const [stalledDate, setStalledDate] = useState(date);
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [loadError, setLoadError] = useState('');
   const [retry, setRetry] = useState(0);
   const [conditions, setConditions] = useState<Conditions>({
     ...initialConditions,
+    minutes: null,
     effort: 'normal',
   });
   const [extraCount, setExtraCount] = useState(0);
@@ -160,10 +167,43 @@ export function TodayRecommendationsScreen({
         conditions,
         expandedToday: true,
         calendarMinutes: calendarWindow?.minutes,
+        occupiedNow: calendarWindow?.occupiedNow,
         policies: policies?.date === date ? policies.values : undefined,
       }),
-    [current, timezone, conditions, date, calendarWindow?.minutes, policies],
+    [
+      current,
+      timezone,
+      conditions,
+      date,
+      calendarWindow?.minutes,
+      calendarWindow?.occupiedNow,
+      policies,
+    ],
   );
+
+  const timeLimit =
+    choices?.timeLimit ??
+    resolveTimeLimit({
+      date,
+      conditions,
+      calendarMinutes: calendarWindow?.minutes,
+      occupiedNow: calendarWindow?.occupiedNow,
+    });
+  const energySaver = timeLimit.energySaver;
+  const stalledList = useMemo(
+    () => (current ? detectStalledTasks({ ...current, timezone }) : []),
+    [current, timezone],
+  );
+  const stalledMap = useMemo(
+    () => new Map(stalledList.map((item) => [item.task.id, item])),
+    [stalledList],
+  );
+  const activeStalled = stalledList.find((item) => !dismissedStalledIds.includes(item.task.id));
+  if (stalledDate !== date) {
+    setStalledDate(date);
+    setDismissedStalledIds([]);
+    setExtraCount(0);
+  }
 
   const fallback = choices?.startWith;
   const recentResults =
@@ -256,6 +296,115 @@ export function TodayRecommendationsScreen({
     setConditions(value);
     setExtraCount(0);
     saveConditions(value);
+  }
+
+  function toggleAutoCalendar() {
+    if (conditions.timeMode === 'auto') {
+      changeConditions({
+        minutes: conditions.minutes,
+        effort: 'normal',
+        ...(energySaver ? { energySaverDate: date } : {}),
+      });
+    } else {
+      changeConditions({ ...conditions, timeMode: 'auto' });
+      notifySuccess();
+    }
+  }
+  function toggleEnergySaver() {
+    if (energySaver) {
+      changeConditions({
+        minutes: conditions.minutes,
+        effort: 'normal',
+        ...(conditions.timeMode === 'auto' ? { timeMode: 'auto' } : {}),
+      });
+    } else {
+      changeConditions({ ...conditions, energySaverDate: date });
+      notifySuccess();
+    }
+  }
+
+  function openBreakdown(task: Task, skipDays?: number) {
+    setBreakdownError('');
+    setBreakdownTarget({ task, skipDays });
+  }
+  function finishBreakdownClose() {
+    const action = breakdownAction.current;
+    breakdownAction.current = undefined;
+    setBreakdownTarget(undefined);
+    setBreakdownClosing(false);
+    action?.();
+  }
+  function closeBreakdown(action?: () => void) {
+    if (writeLock.current || breakdownClosing) return;
+    breakdownAction.current = action;
+    if (Platform.OS === 'ios') setBreakdownClosing(true);
+    else finishBreakdownClose();
+  }
+  async function saveBreakdown(input: { title: string; minutes: 5 | 10 | 15 }) {
+    if (writeLock.current || !breakdownTarget || breakdownClosing) return;
+    const trimmed = input.title.trim();
+    if (!trimmed || trimmed.length > 200) {
+      setBreakdownError('最初の一歩の名前を1〜200文字で入力してください。');
+      return;
+    }
+    writeLock.current = true;
+    setBreakdownSubmitting(true);
+    setBusy(true);
+    setBreakdownError('');
+    const { task } = breakdownTarget;
+    try {
+      const saved = await repository.addStep(task.id, {
+        title: trimmed,
+        minutes: input.minutes,
+        effort: 'light',
+        repeatable: false,
+      });
+      if (
+        todayResults.some(
+          (item) => item.kind === 'task' && item.targetId === task.id && item.outcome === 'skipped',
+        )
+      ) {
+        try {
+          await repository.undo(date, 'task', task.id, 'skipped');
+        } catch {
+          /* The step is saved; the next snapshot reconciles a failed undo. */
+        }
+      }
+      notifySuccess();
+      setSnapshot((old) =>
+        old?.date === date
+          ? {
+              ...old,
+              steps: [...old.steps.filter((step) => step.id !== saved.id), saved],
+              results: old.results.filter(
+                (item) =>
+                  !(
+                    item.date === date &&
+                    item.kind === 'task' &&
+                    item.targetId === task.id &&
+                    item.outcome === 'skipped'
+                  ),
+              ),
+            }
+          : old,
+      );
+      loadVersion.current += 1;
+      setRetry((count) => count + 1);
+      // Saving owns the write lock, so initiate dismissal without the user-close guard.
+      if (Platform.OS === 'ios') setBreakdownClosing(true);
+      else finishBreakdownClose();
+      setLastChange(undefined);
+      setFeedback({
+        message: `「${saved.title}」を今日の一歩に追加しました。`,
+        scope: 'recommendation',
+      });
+    } catch (error) {
+      setBreakdownError(getTaskErrorMessage(error));
+    } finally {
+      writeLock.current = false;
+      setBreakdownSubmitting(false);
+      setBusy(false);
+    }
   }
 
   async function write(
@@ -438,9 +587,10 @@ export function TodayRecommendationsScreen({
   ) : null;
 
   const items = choices?.candidates ?? [];
-  const initialLimit = activePolicies.some((item) => item.policyKind === 'lighter_day')
-    ? Math.max(2, choices?.urgentCount ?? 0)
-    : 4;
+  const initialLimit =
+    activePolicies.some((item) => item.policyKind === 'lighter_day') || energySaver
+      ? Math.max(2, choices?.urgentCount ?? 0)
+      : 4;
   const limit = initialLimit + extraCount;
   const canShowMore = items.length > limit;
   const expanded = extraCount > 0 && items.length > initialLimit;
@@ -459,8 +609,6 @@ export function TodayRecommendationsScreen({
   const visible = items.slice(0, limit);
   const urgent = visible.filter((item) => item.urgent);
   const regular = visible.filter((item) => !item.urgent);
-  const scheduleLabel =
-    calendarWindow?.availability === 'partial' ? '確認できた予定では' : '予定表では';
   useEffect(
     () => () => {
       editorRequest.current += 1;
@@ -560,11 +708,19 @@ export function TodayRecommendationsScreen({
     }
   }
 
-  const actionDisabled = busy || !!loadError || !!editingTask || editorLoading || candidateClosing;
+  const actionDisabled =
+    busy ||
+    !!loadError ||
+    !!editingTask ||
+    editorLoading ||
+    candidateClosing ||
+    breakdownClosing ||
+    !!breakdownTarget;
   const row = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: spacing.xs };
   const titleStyle = { ...typography.bodyStrong, color: colors.textPrimary };
 
   function renderChoice(item: Candidate, index: number) {
+    const stalledInfo = stalledMap.get(item.taskId);
     const key = targetKey(item.kind, item.id);
     const itemBusy = pendingKey === key;
     const context =
@@ -579,12 +735,27 @@ export function TodayRecommendationsScreen({
       item.minutes !== null &&
       calendarWindow?.minutes != null &&
       item.minutes > calendarWindow.minutes;
+    const overSelectedMinutes =
+      timeLimit.effectiveMinutes !== null &&
+      item.minutes !== null &&
+      item.minutes > timeLimit.effectiveMinutes;
     const tags = [
       ...reasons.map((label) => ({ label, tone: 'accent' as const })),
       {
         label: item.minutes === null ? '所要時間未設定' : `目安 ${item.minutes}分`,
         tone: 'neutral' as const,
       },
+      ...(overSelectedMinutes
+        ? [
+            {
+              label: energySaver ? '省エネ中（期限優先）' : '設定時間超過（期限優先）',
+              tone: 'warning' as const,
+            },
+          ]
+        : []),
+      ...(stalledInfo && item.kind === 'task'
+        ? [{ label: `あとで ${stalledInfo.skipDays}回`, tone: 'warning' as const }]
+        : []),
       ...(overWindow ? [{ label: '予定の間には収まらない見込み', tone: 'warning' as const }] : []),
       ...(repeats(item.kind, item.id) && !hasRecurrenceReason
         ? [{ label: '今日の実施', tone: 'accent' as const }]
@@ -748,18 +919,47 @@ export function TodayRecommendationsScreen({
             compact
             action={
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
-                <ActionButton
-                  label="＋"
+                <Pressable
+                  accessibilityRole="button"
                   accessibilityLabel="タスクをクイック追加する"
+                  accessibilityState={{ disabled: busy || editorLoading || candidateClosing }}
                   disabled={busy || editorLoading || candidateClosing}
+                  hitSlop={spacing.xs}
                   onPress={() => {
                     setFeedback(undefined);
                     setQuickAddOpen(true);
                   }}
-                />
+                  style={({ pressed }) => ({
+                    minHeight: 38,
+                    paddingHorizontal: spacing.md,
+                    borderRadius: radius.pill,
+                    backgroundColor:
+                      busy || editorLoading || candidateClosing
+                        ? colors.disabledSurface
+                        : pressed
+                          ? colors.primaryPressed
+                          : colors.primary,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                  })}
+                >
+                  <Text
+                    style={{
+                      ...typography.label,
+                      fontWeight: '700',
+                      color:
+                        busy || editorLoading || candidateClosing
+                          ? colors.disabledText
+                          : colors.onPrimary,
+                    }}
+                  >
+                    ＋ 追加
+                  </Text>
+                </Pressable>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="設定"
+                  hitSlop={spacing.xs}
                   onPress={openSettings}
                   style={({ pressed }) => ({
                     minHeight: 38,
@@ -779,15 +979,42 @@ export function TodayRecommendationsScreen({
           />
         }
       >
-        <ActionButton
-          label={`今日の達成 ${completed.length}件 ›`}
+        <Pressable
+          accessibilityRole="button"
           accessibilityLabel={`今日の達成 ${completed.length}件`}
-          variant="ghost"
+          hitSlop={spacing.xs}
           onPress={() => {
             setRecordSelection(null);
             setShowHistory(true);
           }}
-        />
+          style={({ pressed }) => ({
+            alignSelf: 'flex-start',
+            minHeight: 36,
+            paddingHorizontal: spacing.md,
+            paddingVertical: spacing.xs + 2,
+            borderRadius: radius.pill,
+            borderWidth: 1,
+            borderColor: colors.borderSubtle,
+            backgroundColor: pressed ? colors.primarySoft : colors.surface,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: spacing.xs + 2,
+          })}
+        >
+          <Text
+            style={{
+              ...typography.caption,
+              fontWeight: '800',
+              color: completed.length > 0 ? colors.success : colors.textSecondary,
+            }}
+          >
+            ✓
+          </Text>
+          <Text style={{ ...typography.label, color: colors.textPrimary }}>
+            今日の達成 {completed.length}件
+          </Text>
+          <Text style={{ ...typography.label, color: colors.textSecondary }}>›</Text>
+        </Pressable>
 
         {choices?.overdue.length ? (
           <Pressable
@@ -836,17 +1063,15 @@ export function TodayRecommendationsScreen({
               </Text>
             ) : null}
           </View>
-          <OptionGroup
-            label="使える時間"
-            disabled={false}
-            options={durationOptions}
-            selectedValue={String(conditions.minutes)}
-            onChange={(value) =>
-              changeConditions({
-                ...conditions,
-                minutes: durations.find((n) => String(n) === value) ?? null,
-              })
-            }
+          <QuickModeBar
+            autoCalendar={conditions.timeMode === 'auto'}
+            onToggleAutoCalendar={toggleAutoCalendar}
+            energySaver={energySaver}
+            onToggleEnergySaver={toggleEnergySaver}
+            calendarLoading={calendarLoading}
+            calendarPermissionMissing={calendarPermissionMissing}
+            calendarWindow={calendarWindow}
+            disabled={actionDisabled}
           />
           {openChat ? (
             calendarPermissionMissing ? (
@@ -881,21 +1106,20 @@ export function TodayRecommendationsScreen({
                   </Pressable>
                 ) : null}
               </View>
-            ) : (
-              <Text style={{ ...typography.caption, color: colors.textSecondary }}>
-                {calendarWindow === undefined
-                  ? calendarLoading
-                    ? '予定を確認しています。'
-                    : 'タスク情報でおすすめを表示しています。'
-                  : calendarWindow.minutes === null
-                    ? 'このあと時間を占める予定なし（確認範囲）'
-                    : calendarWindow.occupiedNow
-                      ? `${scheduleLabel}、現在は予定の時間帯です。`
-                      : calendarWindow.minutes === 0
-                        ? `${scheduleLabel}、次の予定まで1分未満です。`
-                        : `${scheduleLabel}、次の予定まで${calendarWindow.minutes}分。`}
-              </Text>
-            )
+            ) : null
+          ) : null}
+          {calendarWindow?.availability === 'partial' ? (
+            <Text style={{ ...typography.caption, color: colors.textSecondary, flexShrink: 1 }}>
+              アプリ内予定のみ確認中です
+            </Text>
+          ) : null}
+          {activeStalled && !loadError ? (
+            <StalledTaskBanner
+              stalled={activeStalled}
+              disabled={actionDisabled}
+              onBreakdown={() => openBreakdown(activeStalled.task, activeStalled.skipDays)}
+              onDismiss={() => setDismissedStalledIds((ids) => [...ids, activeStalled.task.id])}
+            />
           ) : null}
           {loadError ? (
             <Notice
@@ -956,11 +1180,17 @@ export function TodayRecommendationsScreen({
               >
                 {!current
                   ? 'タスクを読み込んでいます。'
-                  : deferred.length
+                  : deferred.length > 0 && !energySaver && !timeLimit.autoApplied
                     ? 'いま表示するおすすめはありません。'
-                    : current.tasks.length
-                      ? '今の条件で表示できる候補がありません。'
-                      : 'まだタスクがありません。'}
+                    : energySaver && current.tasks.length > 0
+                      ? '省エネ条件（15分以内・軽め）に合う候補がありません。'
+                      : timeLimit.autoApplied &&
+                          timeLimit.effectiveMinutes !== null &&
+                          current.tasks.length > 0
+                        ? `次の予定まで${timeLimit.effectiveMinutes}分に収まる候補がありません。`
+                        : current.tasks.length > 0
+                          ? '今の条件で表示できる候補がありません。'
+                          : 'まだタスクがありません。'}
               </Text>
               {current && !current.tasks.length ? (
                 <Text
@@ -973,15 +1203,43 @@ export function TodayRecommendationsScreen({
               ) : null}
             </View>
           ) : null}
-          {!items.length && fallback && conditions.minutes !== null ? (
+          {!items.length &&
+          !loadError &&
+          fallback &&
+          current?.tasks.some((task) => task.id === fallback.taskId) &&
+          (energySaver || timeLimit.autoApplied || conditions.minutes !== null) ? (
             <ActionButton
-              label={`「${fallback.taskTitle}」を小さな行動に分ける`}
+              label={
+                energySaver || timeLimit.autoApplied
+                  ? `「${fallback.taskTitle}」を5分の一歩に分ける`
+                  : `「${fallback.taskTitle}」を小さな行動に分ける`
+              }
               variant="secondary"
               disabled={actionDisabled}
               onPress={() => {
-                if (conditions.minutes !== null) openStep(fallback.taskId, conditions.minutes);
+                const task = current?.tasks.find((task) => task.id === fallback.taskId);
+                if (task && (energySaver || timeLimit.autoApplied))
+                  openBreakdown(task, stalledMap.get(task.id)?.skipDays);
+                else if (conditions.minutes !== null) openStep(fallback.taskId, conditions.minutes);
               }}
             />
+          ) : null}
+          {!items.length && !loadError && current && current.tasks.length > 0 ? (
+            energySaver ? (
+              <ActionButton
+                label="省エネモードを解除する"
+                variant="ghost"
+                disabled={actionDisabled}
+                onPress={toggleEnergySaver}
+              />
+            ) : timeLimit.autoApplied ? (
+              <ActionButton
+                label="時間制限を外して表示"
+                variant="ghost"
+                disabled={actionDisabled}
+                onPress={() => changeConditions({ minutes: null, effort: 'normal' })}
+              />
+            ) : null
           ) : null}
           {deferred.length ? (
             <View
@@ -1156,6 +1414,27 @@ export function TodayRecommendationsScreen({
 
         {policyError && !policySheet ? <Notice tone="warning" message={policyError} /> : null}
 
+        {breakdownTarget ? (
+          <QuickBreakdownModal
+            key={breakdownTarget.task.id}
+            task={breakdownTarget.task}
+            skipDays={breakdownTarget.skipDays}
+            visible={!breakdownClosing}
+            submitting={breakdownSubmitting}
+            errorMessage={breakdownError}
+            onClose={() => closeBreakdown()}
+            onDismiss={finishBreakdownClose}
+            onSubmit={(input) => void saveBreakdown(input)}
+            onAskAI={
+              askTaskBreakdownAI
+                ? () =>
+                    closeBreakdown(() =>
+                      askTaskBreakdownAI(breakdownTarget.task, breakdownTarget.skipDays),
+                    )
+                : undefined
+            }
+          />
+        ) : null}
         {selectedCandidate ? (
           <ModalFrame
             title={selectedCandidate.title}
@@ -1167,6 +1446,12 @@ export function TodayRecommendationsScreen({
             onClose={() => closeCandidate()}
           >
             <Card variant="tinted" style={{ gap: spacing.xs }}>
+              {stalledMap.get(selectedCandidate.taskId) ? (
+                <Badge
+                  label={`直近7日で${stalledMap.get(selectedCandidate.taskId)!.skipDays}日あとで`}
+                  tone="warning"
+                />
+              ) : null}
               <Text style={text}>
                 所要時間：
                 {selectedCandidate.minutes === null
@@ -1185,16 +1470,51 @@ export function TodayRecommendationsScreen({
             {editorError ? <Notice tone="error" message={editorError} /> : null}
             <View style={{ gap: spacing.sm }}>
               <ActionButton
+                label={
+                  repeats(selectedCandidate.kind, selectedCandidate.id)
+                    ? '今日の実施を記録'
+                    : '完了にする'
+                }
+                disabled={actionDisabled}
+                onPress={() => {
+                  const target = selectedCandidate;
+                  closeCandidate(() => void record(target, 'completed'));
+                }}
+              />
+              {current?.tasks.some((task) => task.id === selectedCandidate.taskId) ? (
+                <ActionButton
+                  label="5分の一歩に分ける"
+                  variant="secondary"
+                  disabled={actionDisabled}
+                  onPress={() => {
+                    const task = current?.tasks.find(
+                      (task) => task.id === selectedCandidate.taskId,
+                    );
+                    if (task)
+                      closeCandidate(() => openBreakdown(task, stalledMap.get(task.id)?.skipDays));
+                  }}
+                />
+              ) : null}
+              <ActionButton
                 label={selectedCandidate.kind === 'step' ? '親タスクを編集' : 'タスクを編集'}
                 variant="secondary"
                 disabled={actionDisabled}
                 loading={editorLoading}
                 onPress={() => void openTaskEditor(selectedCandidate.taskId)}
               />
+              <ActionButton
+                label="小さな行動を一覧で見る"
+                variant="ghost"
+                disabled={actionDisabled}
+                onPress={() => {
+                  const taskId = selectedCandidate.taskId;
+                  closeCandidate(() => openStep(taskId, 30));
+                }}
+              />
               {askTaskAI ? (
                 <ActionButton
                   label="このタスクをAIに相談"
-                  variant="secondary"
+                  variant="ghost"
                   disabled={
                     actionDisabled ||
                     !current?.tasks.some((task) => task.id === selectedCandidate.taskId)
@@ -1208,27 +1528,6 @@ export function TodayRecommendationsScreen({
                   }}
                 />
               ) : null}
-              <ActionButton
-                label={
-                  repeats(selectedCandidate.kind, selectedCandidate.id)
-                    ? '今日の実施を記録'
-                    : '完了にする'
-                }
-                disabled={actionDisabled}
-                onPress={() => {
-                  const target = selectedCandidate;
-                  closeCandidate(() => void record(target, 'completed'));
-                }}
-              />
-              <ActionButton
-                label="小さな行動を見る・分ける"
-                variant="secondary"
-                disabled={actionDisabled}
-                onPress={() => {
-                  const taskId = selectedCandidate.taskId;
-                  closeCandidate(() => openStep(taskId, conditions.minutes ?? 30));
-                }}
-              />
               <ActionButton
                 label="今日だけあとでにする"
                 variant="ghost"
@@ -1272,7 +1571,7 @@ export function TodayRecommendationsScreen({
                   {policyLabels[item.policyKind]} {item.targetTitle}
                 </Text>
                 <Text style={text}>
-                  {item.startDate} ～ {item.endDate} ・{' '}
+                  {formatCalendarDateJa(item.startDate)} ～ {formatCalendarDateJa(item.endDate)} ・{' '}
                   {item.status === 'revoked'
                     ? '解除済み'
                     : activePolicies.includes(item)
@@ -1332,8 +1631,8 @@ export function TodayRecommendationsScreen({
                 <SectionHeader compact title="過去の記録" />
                 {recentResults.map((item) => (
                   <Text key={`${item.date}:${targetKey(item.kind, item.targetId)}`} style={text}>
-                    {item.date} ・ {item.outcome === 'completed' ? '完了・実施' : 'あとで'} ・{' '}
-                    {item.title}
+                    {formatCalendarDateJa(item.date)} ・{' '}
+                    {item.outcome === 'completed' ? '完了・実施' : 'あとで'} ・ {item.title}
                   </Text>
                 ))}
               </>

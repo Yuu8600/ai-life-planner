@@ -14,7 +14,7 @@ import { EventEditor } from '@/features/planner/v2/EventEditor';
 import { TodayRecommendationsScreen } from '@/features/recommendations/TodayRecommendationsScreen';
 import {
   DEFAULT_CONDITIONS,
-  isEffort,
+  parseStoredConditions,
   type Conditions,
 } from '@/features/recommendations/repository';
 import { addLocalDays, getLocalDate, getUtcDayBounds, type LocalDate } from '@/features/today';
@@ -36,16 +36,7 @@ import { useV25Date } from './useV25Date';
 
 function readConditions(key: string): Conditions {
   try {
-    const stored = JSON.parse(localStorage.getItem(key) ?? 'null');
-    if (
-      stored &&
-      (stored.minutes === null ||
-        stored.minutes === 30 ||
-        stored.minutes === 60 ||
-        stored.minutes === 120) &&
-      isEffort(stored.effort)
-    )
-      return { minutes: stored.minutes, effort: stored.effort };
+    return parseStoredConditions(JSON.parse(localStorage.getItem(key) ?? 'null'));
   } catch {
     // A fresh installation or unavailable storage can use the default selections.
   }
@@ -191,6 +182,20 @@ function DailyRoute({ mode, userId }: { mode: 'today' | 'calendar'; userId: stri
             },
           })
         }
+        askTaskBreakdownAI={(task, skipDays) =>
+          router.push({
+            pathname: '/ai',
+            params: {
+              date,
+              intent: 'breakdown',
+              focusKind: 'task',
+              focusId: task.id,
+              focusTitle: task.title,
+              skipDays: skipDays ? String(skipDays) : undefined,
+              entry: String(Date.now()),
+            },
+          })
+        }
         initialConditions={initialConditions}
         saveConditions={(value) => {
           try {
@@ -227,14 +232,6 @@ function DailyRoute({ mode, userId }: { mode: 'today' | 'calendar'; userId: stri
         onSelectDate={() => setDateDraft(date)}
       />
       {agenda}
-      <ActionButton
-        label="時間割を組む"
-        variant="secondary"
-        onPress={() => router.push({ pathname: '/advanced-planner', params: { date } })}
-      />
-      <Text style={{ ...typography.secondary, color: colors.textSecondary }}>
-        作業する時刻を決めたいときに使えます。今日のおすすめとは別に、確認して保存します。
-      </Text>
       <View style={{ gap: spacing.sm }}>
         <ActionButton
           label="アプリ内に予定を追加"
@@ -265,6 +262,16 @@ function DailyRoute({ mode, userId }: { mode: 'today' | 'calendar'; userId: stri
             <Text style={{ ...typography.sectionTitle, color: colors.textSecondary }}>›</Text>
           </Pressable>
         </Card>
+      </View>
+      <View style={{ alignItems: 'center', gap: spacing.xs, paddingTop: spacing.xs }}>
+        <ActionButton
+          label="時間割を組む"
+          variant="ghost"
+          onPress={() => router.push({ pathname: '/advanced-planner', params: { date } })}
+        />
+        <Text style={{ ...typography.caption, color: colors.textSecondary, textAlign: 'center' }}>
+          作業時刻を細かく決めたいときだけ使えます
+        </Text>
       </View>
       {dateDraft ? (
         Platform.OS === 'android' ? (

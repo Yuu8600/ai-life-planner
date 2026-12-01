@@ -5,6 +5,7 @@ import AiRoute from '@/app/(tabs)/ai';
 import CalendarRoute from '@/app/(tabs)/calendar';
 import TodayRoute from '@/app/(tabs)/today';
 import AdvancedPlannerRoute from '@/app/advanced-planner';
+import SettingsRoute from '@/app/settings';
 import type { PlanProposal } from '@/features/ai-chat/v2/repository';
 
 const userId = '11111111-1111-4111-8111-111111111111';
@@ -12,7 +13,8 @@ const mockUseAuth = jest.fn();
 const mockPush = jest.fn();
 const mockCreateDailyRepository = jest.fn((_id: string) => ({}));
 const mockCreateChatRepository = jest.fn((_id: string) => ({}));
-const mockParams = { date: '2026-11-16', taskId: 'task', review: 'review' };
+let mockParams: Record<string, string> = { date: '2026-11-16', taskId: 'task', review: 'review' };
+const mockChatProps = jest.fn();
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams,
@@ -39,15 +41,45 @@ jest.mock('@/features/calendar/DayAgenda', () => ({
 jest.mock('@/features/recommendations/TodayRecommendationsScreen', () => ({
   TodayRecommendationsScreen: ({
     askTaskAI,
+    askTaskBreakdownAI,
   }: {
     askTaskAI: (task: { id: string; title: string }) => void;
+    askTaskBreakdownAI: (task: { id: string; title: string }, skipDays: number) => void;
   }) => (
-    <MockText onPress={() => askTaskAI({ id: 'parent-task', title: '相談するタスク' })}>
-      今日のおすすめ
-    </MockText>
+    <>
+      <MockText onPress={() => askTaskAI({ id: 'parent-task', title: '相談するタスク' })}>
+        今日のおすすめ
+      </MockText>
+      <MockText
+        onPress={() => askTaskBreakdownAI({ id: 'parent-task', title: '相談するタスク' }, 3)}
+      >
+        分解を相談
+      </MockText>
+    </>
   ),
 }));
-jest.mock('@/features/auth', () => ({ useAuth: () => mockUseAuth() }));
+jest.mock('@/features/auth', () => ({
+  AccountSection: () => <MockText>アカウント</MockText>,
+  useAuth: () => mockUseAuth(),
+}));
+jest.mock('@/navigation/SettingsExitControl', () => ({
+  SettingsExitControl: () => null,
+}));
+jest.mock('@/features/settings/SettingsScreen', () => ({
+  SettingsScreen: ({
+    planningAccessory,
+    accountSection,
+  }: {
+    planningAccessory?: unknown;
+    accountSection?: unknown;
+  }) => (
+    <>
+      <MockText>設定画面</MockText>
+      {planningAccessory}
+      {accountSection}
+    </>
+  ),
+}));
 jest.mock('@/services/calendar/ExpoCalendarRepository', () => ({
   createExpoCalendarRepository: () => ({}),
 }));
@@ -72,25 +104,29 @@ jest.mock('@/features/planner/v2/DailyPlanningScreen', () => ({
   ),
 }));
 jest.mock('@/features/ai-chat/v2/ChatScreen', () => ({
-  ChatScreen: ({ reviewPlan }: { reviewPlan: (plan: PlanProposal) => void }) => (
-    <MockText
-      onPress={() =>
-        reviewPlan({
-          key: 'draft',
-          kind: 'plan',
-          title: 'Plan',
-          date: mockParams.date,
-          taskId: mockParams.taskId,
-        })
-      }
-    >
-      確認
-    </MockText>
-  ),
+  ChatScreen: (props: { reviewPlan: (plan: PlanProposal) => void }) => {
+    mockChatProps(props);
+    return (
+      <MockText
+        onPress={() =>
+          props.reviewPlan({
+            key: 'draft',
+            kind: 'plan',
+            title: 'Plan',
+            date: mockParams.date,
+            taskId: mockParams.taskId,
+          })
+        }
+      >
+        確認
+      </MockText>
+    );
+  },
 }));
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockParams = { date: '2026-11-16', taskId: 'task', review: 'review' };
 });
 
 it('requires a session for V2 planning and chat', async () => {
@@ -166,3 +202,53 @@ it('opens the timetable for the selected calendar day without loading Planner fi
   expect(mockPush).toHaveBeenLastCalledWith({ pathname: '/advanced-planner', params: { date } });
   expect(mockCreateDailyRepository).not.toHaveBeenCalled();
 });
+
+it('omits timetable and fixed-event launcher buttons from V2 Settings route', async () => {
+  mockUseAuth.mockReturnValue({ session: { user: { id: userId } } });
+  const screen = await render(<SettingsRoute />);
+  expect(screen.getByText('設定画面')).toBeTruthy();
+  expect(screen.queryByText('時間割・生活予定')).toBeNull();
+  expect(screen.queryByRole('button', { name: '時間割を開く' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '固定・生活予定を管理' })).toBeNull();
+});
+
+it('routes a stalled task to a breakdown conversation with its skip count', async () => {
+  mockUseAuth.mockReturnValue({ session: { user: { id: userId } } });
+  const screen = await render(<TodayRoute />);
+  await fireEvent.press(screen.getByText('分解を相談'));
+  expect(mockPush).toHaveBeenCalledWith({
+    pathname: '/ai',
+    params: {
+      date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      intent: 'breakdown',
+      focusKind: 'task',
+      focusId: 'parent-task',
+      focusTitle: '相談するタスク',
+      skipDays: '3',
+      entry: expect.any(String),
+    },
+  });
+});
+
+it.each(['3', '0', 'bad', 'Infinity', '8'])(
+  'passes a safe breakdown intent and count to ChatScreen for %s',
+  async (skipDays) => {
+    mockUseAuth.mockReturnValue({ session: { user: { id: userId } } });
+    mockParams = {
+      intent: 'breakdown',
+      skipDays,
+      focusKind: 'task',
+      focusId: 'parent-task',
+      focusTitle: '相談するタスク',
+    };
+    await render(<AiRoute />);
+    expect(mockChatProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        taskBreakdownIntent: true,
+        taskBreakdownSkipDays: skipDays === '3' ? 3 : undefined,
+        taskEditIntent: false,
+        focus: { kind: 'task', id: 'parent-task', title: '相談するタスク' },
+      }),
+    );
+  },
+);

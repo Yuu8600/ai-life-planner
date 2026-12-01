@@ -89,7 +89,7 @@ describe('UI/UX improvements regression coverage', () => {
     await fireEvent.press(screen.getByRole('button', { name: '英語リスニングの詳細を開く' }));
     expect(screen.getByText('目標：TOEIC 800')).toBeTruthy();
     const dismiss = screen.getByTestId('candidate-details-presentation').props.onDismiss;
-    await fireEvent.press(screen.getByRole('button', { name: '小さな行動を見る・分ける' }));
+    await fireEvent.press(screen.getByRole('button', { name: '小さな行動を一覧で見る' }));
     await act(() => dismiss());
     expect(openStep).toHaveBeenCalledWith('task-1', 30);
   });

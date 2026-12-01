@@ -13,7 +13,7 @@ import { createSupabaseChatRepository } from '@/services/supabase/repositories/S
 export default function V2ChatRoute() {
   const userId = useAuth().session?.user.id;
   const router = useRouter();
-  const { focusKind, focusId, focusTitle, entry, date, intent, prepareCalendar } =
+  const { focusKind, focusId, focusTitle, entry, date, intent, prepareCalendar, skipDays } =
     useLocalSearchParams<{
       focusKind?: string;
       focusId?: string;
@@ -21,6 +21,7 @@ export default function V2ChatRoute() {
       entry?: string;
       date?: string;
       intent?: string;
+      skipDays?: string;
       prepareCalendar?: string;
     }>();
   const focus: ChatFocus | undefined =
@@ -55,6 +56,10 @@ export default function V2ChatRoute() {
       prepareCalendar={prepareCalendar === '1'}
       loadGoals={userId ? () => createSupabaseTaskRepository(userId).listGoalOptions() : undefined}
       taskEditIntent={intent === 'edit'}
+      taskBreakdownIntent={intent === 'breakdown'}
+      taskBreakdownSkipDays={
+        typeof skipDays === 'string' && /^[2-7]$/.test(skipDays) ? Number(skipDays) : undefined
+      }
       readCalendar={readCalendar}
       repository={repository}
       openApplied={(recommendations) => router.navigate(recommendations ? '/today' : '/tasks')}

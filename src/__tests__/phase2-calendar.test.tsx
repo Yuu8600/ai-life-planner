@@ -54,7 +54,7 @@ it('opens only app events for editing and summarizes activity-window free slots'
   );
   await fireEvent.press(await screen.findByRole('button', { name: '打ち合わせを編集' }));
   expect(onEditEvent).toHaveBeenCalledWith(event);
-  expect(screen.getByText('空き時間：合計 120 分')).toBeTruthy();
+  expect(screen.getByText('空き時間：合計 2時間')).toBeTruthy();
   expect(screen.queryByText(/参考の空き時間/)).toBeNull();
 });
 it('marks partial data as provisional and waits for both sources before calculating', async () => {
@@ -68,7 +68,7 @@ it('marks partial data as provisional and waits for both sources before calculat
       planningSettings={settings}
     />,
   );
-  expect(await screen.findByText('参考の空き時間：合計 180 分')).toBeTruthy();
+  expect(await screen.findByText('参考の空き時間：合計 3時間')).toBeTruthy();
   expect(screen.getByText(/確認できた予定のみ/)).toBeTruthy();
 });
 it('loads the next date and clips overnight events to the configured activity window', async () => {
@@ -91,12 +91,12 @@ it('loads the next date and clips overnight events to the configured activity wi
       }}
     />,
   );
-  expect(await screen.findByText('空き時間：合計 120 分')).toBeTruthy();
+  expect(await screen.findByText('空き時間：合計 2時間')).toBeTruthy();
   expect(source.listEvents).toHaveBeenCalledWith(
     expect.objectContaining({ endAt: '2026-11-27T17:00:00.000Z' }),
     '2026-11-28',
   );
-  expect(screen.getByText('翌日 01:00 – 翌日 02:00（60分）')).toBeTruthy();
+  expect(screen.getByText('翌日 01:00 – 翌日 02:00（1時間）')).toBeTruthy();
 });
 it('retains the edited form after failure and preserves unedited instants including seconds', async () => {
   const save = jest
