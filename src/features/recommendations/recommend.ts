@@ -1,9 +1,10 @@
 import { effectivePolicies, type RecommendationPolicy } from './policy';
-import type { Task } from '@/features/tasks/repositories/TaskRepository';
+import type { Task } from '@/features/tasks';
 import { addLocalDays, getLocalDate } from '@/features/today';
 
 import {
   EFFORT_OPTIONS,
+  isEnergySaverActive,
   type ActionStep,
   type Conditions,
   type RecommendationResult,
@@ -29,6 +30,7 @@ type RankedCandidate = Candidate & {
   lastDone: string;
   fitsCalendar: boolean;
   policyWeight: number;
+  lightBonus: boolean;
 };
 
 type Input = {
@@ -41,11 +43,48 @@ type Input = {
   excluded?: ReadonlySet<string>;
   expandedToday?: boolean;
   calendarMinutes?: number | null;
+  occupiedNow?: boolean;
   policies?: readonly RecommendationPolicy[];
 };
 
 const weekdays = ['日', '月', '火', '水', '木', '金', '土'];
 const priorityOrder = { high: 0, medium: 1, low: 2 };
+
+export const ENERGY_SAVER_MAX_MINUTES = 15;
+export type ResolvedTimeLimit = {
+  effectiveMinutes: number | null;
+  autoApplied: boolean;
+  energySaver: boolean;
+};
+
+export function resolveTimeLimit({
+  date,
+  conditions,
+  calendarMinutes,
+  occupiedNow,
+}: {
+  date: string;
+  conditions: Conditions;
+  calendarMinutes?: number | null;
+  occupiedNow?: boolean;
+}): ResolvedTimeLimit {
+  const autoApplied =
+    conditions.timeMode === 'auto' &&
+    !occupiedNow &&
+    calendarMinutes != null &&
+    Number.isFinite(calendarMinutes) &&
+    calendarMinutes > 0;
+  const baseMinutes =
+    conditions.timeMode === 'auto' ? (autoApplied ? calendarMinutes! : null) : conditions.minutes;
+  const energySaver = isEnergySaverActive(conditions, date);
+  return {
+    effectiveMinutes: energySaver
+      ? Math.min(baseMinutes ?? Infinity, ENERGY_SAVER_MAX_MINUTES)
+      : baseMinutes,
+    autoApplied,
+    energySaver,
+  };
+}
 
 export function targetKey(kind: TargetKind, id: string) {
   return `${kind}:${id}`;
@@ -60,6 +99,7 @@ function compare(a: RankedCandidate, b: RankedCandidate) {
     Number(b.urgent) - Number(a.urgent) ||
     (a.urgent ? (a.deadline ?? '').localeCompare(b.deadline ?? '') : 0) ||
     b.policyWeight - a.policyWeight ||
+    Number(b.lightBonus) - Number(a.lightBonus) ||
     Number(b.fitsCalendar) - Number(a.fitsCalendar) ||
     Number(a.minutes === null) - Number(b.minutes === null) ||
     priorityOrder[a.priority] - priorityOrder[b.priority] ||
@@ -81,9 +121,11 @@ export function recommend({
   excluded,
   expandedToday,
   calendarMinutes,
+  occupiedNow,
   policies = [],
 }: Input) {
-  const requestedMinutes = conditions.minutes ?? Infinity;
+  const limit = resolveTimeLimit({ date, conditions, calendarMinutes, occupiedNow });
+  const requestedMinutes = limit.effectiveMinutes ?? Infinity;
   const activePolicies = effectivePolicies(policies, date);
   const tomorrow = addLocalDays(date, 1);
   const dayOfWeek = new Date(date + 'T00:00Z').getUTCDay();
@@ -172,6 +214,7 @@ export function recommend({
         created: step?.createdAt ?? task.createdAt,
         fitsCalendar,
         policyWeight: focused ? 2 : preferShort ? 1 : 0,
+        lightBonus: limit.energySaver && step?.effort === 'light',
         urgent: deadline === date || deadline === tomorrow,
         reason: (expandedToday ? reasons.slice(0, 2) : reasons).join(' ・ '),
       };
@@ -182,6 +225,7 @@ export function recommend({
         !step.completed &&
         !resolved.has(targetKey('step', step.id)) &&
         !excluded?.has(targetKey('step', step.id)) &&
+        (!limit.energySaver || step.effort === 'light' || step.effort === null) &&
         (!step.effort ||
           conditions.effort === 'normal' ||
           (expandedToday && conditions.effort === 'focus') ||
@@ -196,7 +240,7 @@ export function recommend({
         (item) => item.fitsCalendar && item.minutes !== null && item.minutes <= requestedMinutes,
       ) ??
       options.find((item) => item.minutes !== null && item.minutes <= requestedMinutes) ??
-      options.find((item) => item.minutes === null) ??
+      options.find((item) => item.minutes === null && (!limit.energySaver || item.urgent)) ??
       (expandedToday ? direct.find((item) => item.urgent) : undefined);
     if (best) eligible.push(best);
     else if (options.length) tooLong.push(options[0]);
@@ -217,6 +261,7 @@ export function recommend({
       (item) =>
         item.urgent === urgent &&
         item.policyWeight === eligible[0].policyWeight &&
+        item.lightBonus === eligible[0].lightBonus &&
         item.fitsCalendar === eligible[0].fitsCalendar &&
         item.goalId !== null &&
         !usedGoals.has(item.goalId),
@@ -226,5 +271,5 @@ export function recommend({
     chosen.push(next);
     if (next.goalId) usedGoals.add(next.goalId);
   }
-  return { candidates: chosen, urgentCount, overdue, startWith: tooLong.at(0) };
+  return { candidates: chosen, urgentCount, overdue, startWith: tooLong.at(0), timeLimit: limit };
 }

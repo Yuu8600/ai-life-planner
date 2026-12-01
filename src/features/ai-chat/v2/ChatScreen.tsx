@@ -39,6 +39,8 @@ export function ChatScreen({
   focus,
   initialDate,
   taskEditIntent,
+  taskBreakdownIntent,
+  taskBreakdownSkipDays,
   readCalendar,
   loadGoals,
   openApplied,
@@ -49,6 +51,8 @@ export function ChatScreen({
   focus?: ChatFocus;
   initialDate?: string;
   taskEditIntent?: boolean;
+  taskBreakdownIntent?: boolean;
+  taskBreakdownSkipDays?: number;
   openApplied?: (recommendations: boolean) => void;
   loadGoals?: () => Promise<TaskGoalOption[]>;
   readCalendar?: ReadShareableCalendar;
@@ -78,13 +82,19 @@ export function ChatScreen({
   const [usage, setUsage] = useState<Usage>();
   const [usageChecking, setUsageChecking] = useState(false);
   const [usageFailed, setUsageFailed] = useState(false);
-  const [prompt, setPrompt] = useState(() =>
-    focus
-      ? taskEditIntent
-        ? `「${focus.title.slice(0, 200)}」の変更について相談したい。`
-        : `「${focus.title.slice(0, 200)}」を進める小さな行動を3〜5件提案してください。`
-      : '',
-  );
+  const [prompt, setPrompt] = useState(() => {
+    if (!focus) return '';
+    const safeTitle = focus.title.slice(0, 200);
+    if (taskEditIntent) return `「${safeTitle}」の変更について相談したい。`;
+    if (taskBreakdownIntent) {
+      const countNote =
+        taskBreakdownSkipDays && taskBreakdownSkipDays >= 2
+          ? `直近7日で${taskBreakdownSkipDays}日あとでにしているため、`
+          : '';
+      return `「${safeTitle}」は${countNote}着手のハードルが高いです。5〜15分で始められる小さな行動を3〜5件提案してください。`;
+    }
+    return `「${safeTitle}」を進める小さな行動を3〜5件提案してください。`;
+  });
   const [activeFocus, setActiveFocus] = useState(focus);
   const [date, setDate] = useState(initialDate ?? '');
   const [calendar, setCalendar] = useState<CalendarShare>();

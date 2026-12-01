@@ -9,9 +9,34 @@ export type Effort = (typeof EFFORT_OPTIONS)[number]['value'];
 export type AvailableMinutes = 15 | 30 | 60 | 120;
 export type TargetKind = 'task' | 'step';
 export type Outcome = 'completed' | 'skipped';
-export type Conditions = { minutes: AvailableMinutes | null; effort: Effort };
+export type TimeMode = 'auto' | 'manual';
+export type Conditions = {
+  minutes: AvailableMinutes | null;
+  effort: Effort;
+  timeMode?: TimeMode;
+  energySaverDate?: string | null;
+};
 
 export const DEFAULT_CONDITIONS: Conditions = { minutes: null, effort: 'normal' };
+
+export function parseStoredConditions(raw: unknown): Conditions {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return DEFAULT_CONDITIONS;
+  const value = raw as Record<string, unknown>;
+  return {
+    minutes:
+      value.minutes === 30 || value.minutes === 60 || value.minutes === 120 ? value.minutes : null,
+    effort: isEffort(value.effort) ? value.effort : 'normal',
+    ...(value.timeMode === 'auto' ? { timeMode: 'auto' as const } : {}),
+    ...(typeof value.energySaverDate === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value.energySaverDate)
+      ? { energySaverDate: value.energySaverDate }
+      : {}),
+  };
+}
+
+export function isEnergySaverActive(conditions: Conditions, date: string): boolean {
+  return conditions.energySaverDate === date;
+}
 
 export type StepInput = {
   title: string;

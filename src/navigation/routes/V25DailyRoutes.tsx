@@ -14,7 +14,7 @@ import { EventEditor } from '@/features/planner/v2/EventEditor';
 import { TodayRecommendationsScreen } from '@/features/recommendations/TodayRecommendationsScreen';
 import {
   DEFAULT_CONDITIONS,
-  isEffort,
+  parseStoredConditions,
   type Conditions,
 } from '@/features/recommendations/repository';
 import { addLocalDays, getLocalDate, getUtcDayBounds, type LocalDate } from '@/features/today';
@@ -36,16 +36,7 @@ import { useV25Date } from './useV25Date';
 
 function readConditions(key: string): Conditions {
   try {
-    const stored = JSON.parse(localStorage.getItem(key) ?? 'null');
-    if (
-      stored &&
-      (stored.minutes === null ||
-        stored.minutes === 30 ||
-        stored.minutes === 60 ||
-        stored.minutes === 120) &&
-      isEffort(stored.effort)
-    )
-      return { minutes: stored.minutes, effort: stored.effort };
+    return parseStoredConditions(JSON.parse(localStorage.getItem(key) ?? 'null'));
   } catch {
     // A fresh installation or unavailable storage can use the default selections.
   }
@@ -187,6 +178,20 @@ function DailyRoute({ mode, userId }: { mode: 'today' | 'calendar'; userId: stri
               focusKind: 'task',
               focusId: task.id,
               focusTitle: task.title,
+              entry: String(Date.now()),
+            },
+          })
+        }
+        askTaskBreakdownAI={(task, skipDays) =>
+          router.push({
+            pathname: '/ai',
+            params: {
+              date,
+              intent: 'breakdown',
+              focusKind: 'task',
+              focusId: task.id,
+              focusTitle: task.title,
+              skipDays: skipDays ? String(skipDays) : undefined,
               entry: String(Date.now()),
             },
           })
